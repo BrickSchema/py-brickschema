@@ -76,7 +76,7 @@ def convert(
     :param site_prefix: Prefix for the site namespace
     :param site_namespace: The site namespace
     """
-    if input_type in ["rac"]:
+    if input_type == "rac":
         handler = RACHandler
     elif input_type in ["haystack", "haystack-v4"]:
         handler = HaystackHandler
@@ -93,12 +93,11 @@ def convert(
         typer.echo(message_start + filename + message_end)
         raise typer.Exit(code=1)
 
-    if handler:
-        graph = handler(
-            source=source,
-            input_format=input_format,
-            config_file=config,
-        ).convert(building_prefix, building_namespace, site_prefix, site_namespace)
+    graph = handler(
+        source=source,
+        input_format=input_format,
+        config_file=config,
+    ).convert(building_prefix, building_namespace, site_prefix, site_namespace)
 
     minify_confirmed = None
     if minify is None:

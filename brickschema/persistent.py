@@ -1,10 +1,9 @@
 from datetime import datetime
 import logging
-from collections import OrderedDict
 import uuid
 import time
 from contextlib import contextmanager
-from rdflib import ConjunctiveGraph
+from rdflib import ConjunctiveGraph, Dataset
 from rdflib.graph import DATASET_DEFAULT_GRAPH_ID
 from rdflib import plugin, URIRef
 from rdflib.store import Store
@@ -94,12 +93,11 @@ class VersionedGraphCollection(ConjunctiveGraph, BrickBase):
         kwargs.setdefault("identifier", DATASET_DEFAULT_GRAPH_ID)
         super().__init__(store, *args, **kwargs)
         self.open(uri, create=True)
-        self._precommit_hooks = OrderedDict()
-        self._postcommit_hooks = OrderedDict()
+        self._precommit_hooks = {}
+        self._postcommit_hooks = {}
 
         with self.conn() as conn:
             conn.execute(text("PRAGMA journal_mode=WAL;"))
-            # conn.execute("PRAGMA synchronous=OFF;")
             conn.execute(text(changeset_table_defn))
             conn.execute(text(changeset_table_idx))
             conn.execute(text(redo_table_defn))
@@ -109,7 +107,7 @@ class VersionedGraphCollection(ConjunctiveGraph, BrickBase):
         with self.conn() as conn:
             rows = conn.execute(text(
                 "SELECT id, timestamp from changesets "
-                "ORDER BY timestamp DESC LIMIT 1"
+                "ORDER BY timestamp DESC, rowid DESC LIMIT 1"
             ))
             res = rows.fetchone()
             return res._asdict() if res else None
@@ -134,19 +132,21 @@ class VersionedGraphCollection(ConjunctiveGraph, BrickBase):
         return len(list(self.triples((None, None, None))))
 
     def undo(self):
-        """
-        Undoes the given changeset. If no changeset is given,
-        undoes the most recent changeset.
-        """
-        latest = self.latest_version
-        if latest is None:
-            raise Exception("No changesets to undo")
-        with self.conn() as conn:
+        """Undo the most recent changeset."""
+        with self._history_transaction(write=True) as conn:
+            latest = self.latest_version
+            if latest is None:
+                raise Exception("No changesets to undo")
             changeset_id = latest["id"]
             logger.info(f"Undoing changeset {changeset_id}")
-            self._graph_at(self, conn, self.version_before(latest["timestamp"]))
+            rows = conn.execute(
+                text("SELECT * FROM changesets WHERE id = :id ORDER BY rowid DESC"),
+                {"id": changeset_id},
+            )
+            self._replay_changeset(self, rows.mappings(), undo=True)
             conn.execute(
-                    text("INSERT INTO redos(id, timestamp, graph, is_insertion, triple) SELECT id, timestamp, graph, is_insertion, triple FROM changesets WHERE id = :id").bindparams(id=changeset_id)
+                text("INSERT INTO redos SELECT * FROM changesets WHERE id = :id ORDER BY rowid"),
+                {"id": changeset_id},
             )
             conn.execute(text("DELETE FROM changesets WHERE id = :id").bindparams(id=changeset_id))
 
@@ -154,28 +154,33 @@ class VersionedGraphCollection(ConjunctiveGraph, BrickBase):
         """
         Redoes the most recent changeset.
         """
-        with self.conn() as conn:
-            redo_record = conn.execute(
-                text("SELECT * from redos ORDER BY timestamp ASC LIMIT 1")
-            ).mappings().fetchone()
-            if redo_record is None:
+        with self._history_transaction(write=True) as conn:
+            changeset_id = conn.execute(
+                text("SELECT id FROM redos ORDER BY rowid DESC LIMIT 1")
+            ).scalar()
+            if changeset_id is None:
                 raise Exception("No changesets to redo")
-            changeset_id = redo_record["id"]
             logger.info(f"Redoing changeset {changeset_id}")
+            rows = conn.execute(
+                text("SELECT * FROM redos WHERE id = :id ORDER BY rowid"),
+                {"id": changeset_id},
+            )
+            self._replay_changeset(self, rows.mappings(), undo=False)
             conn.execute(
-                    text("INSERT INTO changesets SELECT * FROM redos WHERE id = :id").bindparams(id=changeset_id)
+                text("INSERT INTO changesets SELECT * FROM redos WHERE id = :id ORDER BY rowid"),
+                {"id": changeset_id},
             )
             conn.execute(text("DELETE FROM redos WHERE id = :id").bindparams(id=changeset_id))
-            self._graph_at(self, conn, redo_record["timestamp"])
-            for row in conn.execute(
-                    text("SELECT * from changesets WHERE id = :id").bindparams(id=changeset_id)
-            ).mappings():
-                triple = pickle.loads(row["triple"])
-                graph = self.get_context(redo_record["graph"])
-                if row["is_insertion"]:
-                    graph.remove((triple[0], triple[1], triple[2]))
-                else:
-                    graph.add((triple[0], triple[1], triple[2]))
+
+    @staticmethod
+    def _replay_changeset(collection, rows, *, undo):
+        for row in rows:
+            triple = pickle.loads(row["triple"])
+            graph = collection.get_context(URIRef(row["graph"]))
+            if bool(row["is_insertion"]) == undo:
+                graph.add(triple)
+            else:
+                graph.remove(triple)
 
     def versions(self, graph=None):
         """
@@ -208,18 +213,41 @@ class VersionedGraphCollection(ConjunctiveGraph, BrickBase):
         return self.store.transaction
 
     @contextmanager
+    def _history_transaction(self, *, write=False):
+        with self.conn() as conn:
+            # SQLite otherwise defers the transaction until the first write.
+            if not conn.connection.driver_connection.in_transaction:
+                conn.exec_driver_sql("BEGIN IMMEDIATE" if write else "BEGIN")
+            yield conn
+
+    @contextmanager
     def new_changeset(self, graph_name, ts=None):
         if not isinstance(graph_name, URIRef):
             graph_name = URIRef(graph_name)
         insert_changeset = text(
             "INSERT INTO changesets VALUES (:uid, :ts, :graph, :deletion, :triple)"
         )
-        with self.conn() as conn:
+        with self._history_transaction(write=True) as conn:
             transaction_start = time.time()
             cs = Changeset(graph_name)
             yield cs
             if ts is None:
                 ts = datetime.now().isoformat()
+            graph = self.get_context(graph_name)
+            requested_additions = dict.fromkeys(cs.additions)
+            subjects = list(dict.fromkeys(s for s, _, _ in requested_additions))
+            additions = requested_additions.copy()
+            batch_size = self.store.max_terms_per_where
+            for start in range(0, len(subjects), batch_size):
+                batch = subjects[start : start + batch_size]
+                for triple in graph.triples_choices((batch, None, None)):
+                    additions.pop(triple, None)
+            deletions = dict.fromkeys(
+                triple
+                for pattern in cs.deletions
+                for triple in graph.triples(pattern)
+                if triple not in requested_additions
+            )
             # The changeset is a forward delta; it is logged as the backward
             # delta that undoes it, so deletions are logged as insertions and
             # additions as deletions.
@@ -231,15 +259,15 @@ class VersionedGraphCollection(ConjunctiveGraph, BrickBase):
                     "deletion": deletion,
                     "triple": pickle.dumps(triple),
                 }
-                for triples, deletion in ((cs.deletions, True), (cs.additions, False))
+                for triples, deletion in ((deletions, True), (additions, False))
                 for triple in triples
             ]
             if rows:
                 conn.execute(insert_changeset, rows)
+                conn.execute(text("DELETE FROM redos"))
 
-            graph = self.get_context(graph_name)
-            self.store.removeN([(s, p, o, graph) for s, p, o in cs.deletions])
-            self.store.addN((s, p, o, graph) for s, p, o in cs.additions)
+            self.store.removeN([(s, p, o, graph) for s, p, o in deletions])
+            self.store.addN((s, p, o, graph) for s, p, o in additions)
             for pfx, ns in cs.namespace_manager.namespaces():
                 self.bind(pfx, ns)
 
@@ -249,62 +277,44 @@ class VersionedGraphCollection(ConjunctiveGraph, BrickBase):
                 hook(self)
             logger.debug(
                 "Committing %d additions and %d removals to %s after %s seconds",
-                len(cs.additions),
-                len(cs.deletions),
+                len(additions),
+                len(deletions),
                 graph_name,
                 transaction_end - transaction_start,
             )
         for hook in self._postcommit_hooks.values():
             hook(self)
-        self._latest_version = ts
 
     def latest(self, graph):
         return self.get_context(graph)
 
     def graph_at(self, timestamp=None, graph=None):
-        # setup graph and bind namespaces
+        """Return a copy of a named graph or of the union at a given time."""
         g = Graph()
-        for pfx, ns in self.namespace_manager.namespaces():
-            g.bind(pfx, ns)
-        # if graph is specified, only copy triples from that graph.
-        # otherwise, copy triples from all graphs.
-        if graph is not None:
-            for t in self.get_context(graph).triples((None, None, None)):
-                g.add(t)
-        else:
-            # TODO: this doesn't work for some reason
-            for t in self.triples((None, None, None)):
-                g.add(t)
-        with self.conn() as conn:
-            return self._graph_at(g, conn, timestamp, graph)
-
-    def _graph_at(self, alter_graph, conn, timestamp=None, graph=None):
-        """
-        Return *copy* of the graph at the given timestamp. Chooses the most recent timestamp
-        that is less than or equal to the given timestamp.
-        """
         if timestamp is None:
             timestamp = datetime.now().isoformat()
-        if isinstance(timestamp, (dict, Row)):
+        if isinstance(timestamp, Row):
+            timestamp = timestamp._mapping
+        if hasattr(timestamp, "keys"):
             timestamp = timestamp["timestamp"]
 
         logger.debug("Reconstructing graph %s at %s", graph, timestamp)
-        if graph is not None:
-            rows = conn.execute(
-                    text("SELECT * FROM changesets WHERE graph = :g AND timestamp > :ts ORDER BY timestamp DESC").bindparams(
-                        g=graph, ts=timestamp
-                    )
+        snapshot = Dataset(default_union=True)
+        with self._history_transaction() as conn:
+            for prefix, namespace in self.namespaces():
+                g.bind(prefix, namespace)
+            snapshot.addN(
+                (s, p, o, context.identifier)
+                for s, p, o, context in self.quads((None, None, None, graph))
             )
-        else:
             rows = conn.execute(
-                    text("SELECT * FROM changesets WHERE timestamp > :ts ORDER BY timestamp DESC").bindparams(
-                        ts=timestamp
-                    )
+                text(
+                    "SELECT * FROM changesets WHERE timestamp > :ts "
+                    "AND (:graph IS NULL OR graph = :graph) "
+                    "ORDER BY timestamp DESC, rowid DESC"
+                ),
+                {"ts": timestamp, "graph": graph},
             )
-        for row in rows.mappings():
-            triple = pickle.loads(row["triple"])
-            if row["is_insertion"]:
-                alter_graph.add((triple[0], triple[1], triple[2]))
-            else:
-                alter_graph.remove((triple[0], triple[1], triple[2]))
-        return alter_graph
+            self._replay_changeset(snapshot, rows.mappings(), undo=True)
+        g += snapshot.triples((None, None, None))
+        return g

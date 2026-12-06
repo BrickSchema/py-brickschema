@@ -1,23 +1,16 @@
 import rdflib
 from brickschema.inference import HaystackInferenceSession
 from brickschema.namespaces import BRICK, A
-from rdflib import Namespace, Graph
 from typer import progressbar
 
 
 class HaystackRDFInferenceSession(HaystackInferenceSession):
-    def __init__(self, namespace):
-        super().__init__(namespace)
-
     def infer_model(self, graph: rdflib.Graph):
         query = """
         SELECT DISTINCT ?instance (GROUP_CONCAT(?markers; SEPARATOR=" ") AS ?p) WHERE {
           ?instance ph:hasTag ?markers . ?markers (a|ph:is|rdfs:subClassOf)* ph:marker .
         } GROUP BY ?instance
         """
-        bg = Graph()
-        bg.bind("brick", BRICK)
-        bg.bind("hs", Namespace("https://project-haystack.dev/example#"))
         with progressbar(graph.query(query)) as results:
             for instance, markers in results:
                 marker_tags = [

@@ -4,7 +4,6 @@ building and querying a Brick graph
 """
 import io
 from warnings import warn
-import os
 import pkgutil
 import rdflib
 import owlrl
@@ -30,6 +29,11 @@ def _reopen(data):
 
 
 class BrickBase(rdflib.Graph):
+    def _load_packaged_turtle(self, load, resource, **kwargs):
+        path = f"ontologies/{self._brick_version}/{resource}"
+        data = pkgutil.get_data(__name__, path)
+        load(source=io.StringIO(data.decode()), format="turtle", **kwargs)
+
     def rebuild_tag_lookup(self, brick_file=None):
         """
         Rebuilds the internal tag lookup dictionary used for Brick tag->class inference.
@@ -69,32 +73,14 @@ class BrickBase(rdflib.Graph):
             classlist (list of rdflib.URIRef): list of specific classes
         """
 
-        # given a list of classes and an ontology (self), return the classes
-        # which are not the transtivie parent of any other class in the list.
+        candidates = set(classlist)
+        subclass_path = (ns.RDFS.subClassOf | ns.OWL.equivalentClass) * "+"
+        equivalent_path = (ns.OWL.equivalentClass | ns.BRICK.aliasOf) * "+"
         specific = []
         for c in classlist:
-            # Find the transtive parent by computing transitive closure of rdfs:subClassOf|owl:equivalentClass|brick:aliasOf
-            # and then finding the intersection of the closure with the classlist
-            # If the intersection is empty, then the class is not a parent of any other class in the list
-            # and is therefore specific
-            # if the intersection is only the class itself or anything it is equivalent to, then it is specific
-            closure_query = f"""
-            SELECT ?parent WHERE {{
-                ?parent (rdfs:subClassOf|owl:equivalentClass)+ <{c}> .
-            }}
-            """
-            closure = set(x[0] for x in self.query(closure_query))
-
-            equivalent_query = f"""
-            SELECT ?parent WHERE {{
-                <{c}> (owl:equivalentClass|brick:aliasOf)+ ?parent .
-            }}
-            """
-            equivalent = set(x[0] for x in self.query(equivalent_query))
-
-            if len(closure.intersection(classlist)) == 0 or closure.intersection(
-                classlist
-            ).issubset(equivalent):
+            subclasses = set(self.subjects(subclass_path, c))
+            narrower = (subclasses & candidates) - {c}
+            if not narrower or narrower.issubset(self.objects(c, equivalent_path)):
                 specific.append(c)
 
         return specific
@@ -395,14 +381,9 @@ class GraphCollection(rdflib.Dataset, BrickBase):
                 graph_name="https://brickschema.org/schema/Brick#",
             )
         elif self._load_brick:
-            # get ontology data from package
-            data = pkgutil.get_data(
-                __name__, f"ontologies/{self._brick_version}/Brick.ttl"
-            ).decode()
-            # wrap in StringIO to make it file-like
-            self.load_graph(
-                source=io.StringIO(data),
-                format="turtle",
+            self._load_packaged_turtle(
+                self.load_graph,
+                "Brick.ttl",
                 graph_name="https://brickschema.org/schema/Brick#",
             )
 
@@ -426,26 +407,18 @@ class GraphCollection(rdflib.Dataset, BrickBase):
         Loads the given alignment into the current graph by name.
         Use get_alignments() to get a list of alignments
         """
-        alignment_name = f"Brick-{alignment_name}-alignment.ttl"
-        alignment_path = os.path.join(
-            "ontologies", self._brick_version, "alignments", alignment_name
+        self._load_packaged_turtle(
+            self.load_graph, f"alignments/Brick-{alignment_name}-alignment.ttl"
         )
-        data = pkgutil.get_data(__name__, alignment_path).decode()
-        # wrap in StringIO to make it file-like
-        self.load_graph(source=io.StringIO(data), format="turtle")
 
     def load_extension(self, extension_name):
         """
         Loads the given extension into the current graph by name.
         Use get_extensions() to get a list of extensions
         """
-        extension_name = f"brick_extension_{extension_name}.ttl"
-        extension_path = os.path.join(
-            "ontologies", self._brick_version, "extensions", extension_name
+        self._load_packaged_turtle(
+            self.load_graph, f"extensions/brick_extension_{extension_name}.ttl"
         )
-        data = pkgutil.get_data(__name__, extension_path).decode()
-        # wrap in StringIO to make it file-like
-        self.load_graph(source=io.StringIO(data), format="turtle")
 
     def contexts(self, triple=None):
         """Iterate over all contexts in the graph
@@ -511,12 +484,7 @@ class Graph(BrickBase):
                 format="turtle",
             )
         elif self._load_brick:
-            # get ontology data from package
-            data = pkgutil.get_data(
-                __name__, f"ontologies/{self._brick_version}/Brick.ttl"
-            ).decode()
-            # wrap in StringIO to make it file-like
-            self.load_file(source=io.StringIO(data), format="turtle")
+            self._load_packaged_turtle(self.load_file, "Brick.ttl")
 
         self._tagbackend = None
 
@@ -631,23 +599,15 @@ source to load_file"
         Loads the given alignment into the current graph by name.
         Use get_alignments() to get a list of alignments
         """
-        alignment_name = f"Brick-{alignment_name}-alignment.ttl"
-        alignment_path = os.path.join(
-            "ontologies", self._brick_version, "alignments", alignment_name
+        self._load_packaged_turtle(
+            self.load_file, f"alignments/Brick-{alignment_name}-alignment.ttl"
         )
-        data = pkgutil.get_data(__name__, alignment_path).decode()
-        # wrap in StringIO to make it file-like
-        self.load_file(source=io.StringIO(data), format="turtle")
 
     def load_extension(self, extension_name):
         """
         Loads the given extension into the current graph by name.
         Use get_extensions() to get a list of extensions
         """
-        extension_name = f"brick_extension_{extension_name}.ttl"
-        extension_path = os.path.join(
-            "ontologies", self._brick_version, "extensions", extension_name
+        self._load_packaged_turtle(
+            self.load_file, f"extensions/brick_extension_{extension_name}.ttl"
         )
-        data = pkgutil.get_data(__name__, extension_path).decode()
-        # wrap in StringIO to make it file-like
-        self.load_file(source=io.StringIO(data), format="turtle")

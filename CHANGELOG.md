@@ -11,12 +11,28 @@ for those.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-06
+
 ### Changed
 
-- **Requires `pyshifty>=0.5.1`** (was `>=0.5.0`). 0.5.1 adds in-place
-  inference results to the default graph of a `ConjunctiveGraph` or `Dataset`
-  under rdflib 6 as well; brickschema requires rdflib 7, where this already
-  held, so behaviour here is unchanged.
+- **Requires `pyshifty>=0.7.0`** for SHACL validation and inference.
+- **Bundles the final Brick 1.5.0 release**, including the updated 223P
+  extension and a regenerated tag lookup.
+- **Uses the unified BACnet namespace** for Brick 1.5 graphs and BACnet scans.
+  `brickschema.namespaces.BACNET` now uses `http://data.ashrae.org/bacnet/`.
+  Use `BACNET2020` for the earlier `http://data.ashrae.org/bacnet/2020#` IRIs.
+  Graphs configured for earlier Brick versions retain the 2020 prefix binding.
+- **Versioned graph history records only effective changes.** A new change
+  after an undo clears the redo history.
+
+### Fixed
+
+- Undo and redo preserve named graph membership, including when undoing the
+  first changeset or when multiple changesets share a timestamp. Historical
+  union snapshots preserve triples shared by multiple named graphs.
+- Haystack conversion accepts custom configurations. The conversion test uses
+  local data and definitions.
+- Most-specific class lookup handles explicit self-subclass assertions.
 
 ## [0.8.0] - 2026-09-25
 

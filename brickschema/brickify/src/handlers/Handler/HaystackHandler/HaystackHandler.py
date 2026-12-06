@@ -24,18 +24,11 @@ class HaystackHandler(Handler):
         :param input_format:  Input format of the file
         :param config_file: Custom conversion configuration file
         """
-        module_path = (
-            [
-                "brickschema.brickify.src.handlers.Handler.HaystackHandler.conversions",
-                "haystack.json",
-            ]
-            if not config_file
-            else []
-        )
+        conversions = f"{__package__}.conversions"
         super().__init__(
             source=source,
             input_format=input_format,
-            module_path=module_path,
+            module_path=[conversions, "haystack.json"],
             config_file=config_file,
         )
         self.hs_graph = rdflib.Graph()
@@ -43,9 +36,8 @@ class HaystackHandler(Handler):
         self.hs_graph.parse(
             source="https://project-haystack.org/download/defs.ttl", format="turtle"
         )
-        with importlib_resources.path(module_path[0], "analogy.ttl") as data_file:
-            with open(data_file, "r") as h2b:
-                self.h2b_graph.parse(h2b, format="turtle")
+        analogy = importlib_resources.files(conversions).joinpath("analogy.ttl")
+        self.h2b_graph.parse(data=analogy.read_bytes(), format="turtle")
 
     def ingest_data(self):
         """
@@ -61,7 +53,6 @@ class HaystackHandler(Handler):
         Uses HaystackRDFInferenceSession to extract tags from instance types (classes) and use a
         TagInferenceSession to provide inference of a Brick model from a Haystack model.
         """
-        super().infer()
         haysess = HaystackRDFInferenceSession("https://project-haystack.org/example#")
         haysess.infer_model(self.graph)
 

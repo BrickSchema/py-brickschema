@@ -71,7 +71,6 @@ class TableHandler(Handler):
             macros = ""
         with progressbar(self.data) as data:
             for item in data:
-                query = None
                 for operation in self.config["operations"]:
                     args_finder = re.compile(r"{([^(?!{}).*$]*?)\}")
                     if "template" in operation:
@@ -84,6 +83,8 @@ class TableHandler(Handler):
                         query = f"INSERT DATA {{{{ {operation['data']} }}}}"
                     elif "query" in operation:
                         query = operation["query"]
+                    else:
+                        continue
                     if not query:
                         continue
                     args = args_finder.findall(query)

@@ -65,27 +65,10 @@ class Handler:
         self.config["namespace_prefixes"][site_prefix] = site_namespace
         bind_namespaces(self.graph, self.config["namespace_prefixes"])
         for operation in self.config["operations"]:
-            if "query" in operation:
-                operation["query"] = re.sub(
-                    "bldg:", f"{building_prefix}:", operation["query"]
-                )
-                operation["query"] = re.sub(
-                    "site:", f"{site_prefix}:", operation["query"]
-                )
-            if "data" in operation:
-                operation["data"] = re.sub(
-                    "bldg:", f"{building_prefix}:", operation["data"]
-                )
-                operation["data"] = re.sub(
-                    "site:", f"{site_prefix}:", operation["data"]
-                )
-            if "template" in operation:
-                operation["template"] = re.sub(
-                    "bldg:", f"{building_prefix}:", operation["template"]
-                )
-                operation["template"] = re.sub(
-                    "site:", f"{site_prefix}:", operation["template"]
-                )
+            for key in ("query", "data", "template"):
+                if key in operation:
+                    value = re.sub("bldg:", f"{building_prefix}:", operation[key])
+                    operation[key] = re.sub("site:", f"{site_prefix}:", value)
 
     def ingest_data(self):
         """
@@ -107,6 +90,8 @@ class Handler:
                     query = f"INSERT DATA {{{{ {operation['data']} }}}}"
                 elif "query" in operation:
                     query = operation["query"]
+                else:
+                    continue
                 if not query:
                     continue
                 query = query.format_map({})
