@@ -12,7 +12,7 @@ Web Interface
   g = Graph(load_brick=True)
   # load example Brick model
   g.parse("https://brickschema.org/ttl/soda_brick.ttl")
-  g.serve("http://localhost:8080") # optional address argument
+  g.serve("localhost:8080") # optional address argument
 
 .. image:: _static/images/brickschema-web.png
 
@@ -22,7 +22,7 @@ Brick Inference
 *Inference* is the process of materializing all of the facts implied about a Brick model given the definitions in the Brick ontology. This process performs, among other things:
 
 * adding in "inverse" edges:
-   * Example: for all ``brick:feeds``, add the corresponding ``brick:isFedby``
+   * Example: for all ``brick:feeds``, add the corresponding ``brick:isFedBy``
 * annotating instances of classes with their Brick tags:
    * Example: for all instances of ``brick:Air_Temperature_Sensor``, add the mapped tags: ``tag:Air``, ``tag:Temperature``, ``tag:Sensor`` and ``tag:Point``
 * annotating instances of classes with their measured substances and quantities:
@@ -67,7 +67,7 @@ Then you can use this package as follows:
  print(points)
 
 SQL ORM (experimental)
--------
+----------------------
 
 .. code-block:: python
 
@@ -82,7 +82,7 @@ SQL ORM (experimental)
     orm = SQLORM(g, connection_string="sqlite:///brick_test.db")
     # get the points for each equipment
     for equip in orm.session.query(Equipment):
-        print(f"Equpiment {equip.name} is a {equip.type} with {len(equip.points)} points")
+        print(f"Equipment {equip.name} is a {equip.type} with {len(equip.points)} points")
         for point in equip.points:
             print(f"    Point {point.name} has type {point.type}")
     # filter for a given name or type

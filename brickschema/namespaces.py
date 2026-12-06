@@ -36,7 +36,7 @@ UNIT = Namespace("http://qudt.org/vocab/unit/")
 A = RDF.type
 
 
-def bind_prefixes(graph, brick_version="1.3"):
+def bind_prefixes(graph, brick_version="1.5"):
     """
     Associate common prefixes with the graph
     """
@@ -49,7 +49,10 @@ def bind_prefixes(graph, brick_version="1.3"):
     graph.bind("qudt", QUDT)
     graph.bind("unit", UNIT)
     graph.bind("ref", REF)
-    graph.bind("bacnet", BACNET if brick_version == "1.5" else BACNET2020)
+    graph.bind(
+        "bacnet",
+        BACNET2020 if brick_version in {"1.1", "1.2", "1.3", "1.4"} else BACNET,
+    )
     graph.bind("rec", REC)
 
     if brick_version == "1.1":

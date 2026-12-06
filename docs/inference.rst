@@ -5,7 +5,7 @@ Inference
 ``brickschema`` makes it easier to employ reasoning on your graphs. Simply call the ``expand`` method on the Graph object with one of the following profiles:
 
 - ``"rdfs"``: RDFS reasoning
-- ``"owlrl"``: OWL-RL reasoning (using 1 of 3 implementations below)
+- ``"owlrl"``: OWL-RL reasoning (using one of the two implementations below)
 - ``"vbis"``: add VBIS tags to Brick entities
 
 By default, ``expand`` will *simplify* the graph. Simplification is the process by which axiomatic, redundant or other "stray" triples are removed from the graph that may be added by a reasoner. This includes items like the following:

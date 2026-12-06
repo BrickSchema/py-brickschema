@@ -17,7 +17,7 @@ Extensions provide additional class definitions, rules and other augmentations t
   g = Graph()
   # returns a list of extensions
   g.get_extensions()
-  # => ['shacl_tag_inference']
+  # => ['223p', 'interpret_223.shapes', 'mappings_223', 's223_extension.shapes', 'shacl_tag_inference']
 
   # loads the contents of the extension into the graph
   g.load_extension('shacl_tag_inference')
@@ -40,7 +40,7 @@ Several Brick alignments are packaged with the `brickschema` module. These can b
   g = Graph()
   # returns a list of alignments
   g.get_alignments()
-  # => ['VBIS', 'REC', 'BOT']
+  # => ['BOT', 'REC', 'VBIS']
 
   # loads the contents of the alignment file into the graph
   g.load_alignment('BOT')

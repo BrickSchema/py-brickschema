@@ -38,36 +38,41 @@ def test_lookup_tagset():
     session = TagInferenceSession(approximate=False)
     assert session is not None
 
-    tagsets = session.lookup_tagset(["AHU", "Equipment"])
-    assert tagsets[0][0] == set(["AHU"])
+    tagsets = session.lookup_tagset(
+        ["AHU", "Air", "Equipment", "Handler", "Handling", "Unit"]
+    )
+    assert tagsets[0][0] == {"Air_Handling_Unit"}
 
     tagsets = session.lookup_tagset(["Air", "Flow", "Sensor", "Point"])
-    assert tagsets[0][0] == set(["Air_Flow_Sensor"])
+    assert tagsets[0][0] == {"Air_Flow_Sensor"}
 
     tagsets = session.lookup_tagset(["Air", "Flow", "Sensor", "Equipment"])
     assert len(tagsets) == 0
 
     tagsets = session.lookup_tagset(["Air", "Flow", "Setpoint", "Point"])
-    assert tagsets[0][0] == set(["Air_Flow_Setpoint"])
+    assert tagsets[0][0] == {"Air_Flow_Setpoint"}
 
     tagsets = session.lookup_tagset(
         ["Air", "Flow", "Setpoint", "Limit", "Parameter", "Point"]
     )
-    assert tagsets[0][0] == set(["Air_Flow_Setpoint_Limit"])
+    assert tagsets[0][0] == {"Air_Flow_Setpoint_Limit"}
 
     tagsets = session.lookup_tagset(
         ["Max", "Air", "Flow", "Setpoint", "Limit", "Parameter", "Point"]
     )
-    assert tagsets[0][0] == set(["Max_Air_Flow_Setpoint_Limit"])
+    assert tagsets[0][0] == {"Max_Air_Flow_Setpoint_Limit"}
+
+    session_13 = TagInferenceSession(approximate=False, brick_version="1.3")
+    assert session_13.lookup_tagset(["AHU", "Equipment"])[0][0] == {"AHU"}
 
 
 def test_most_likely_tagsets():
     session = TagInferenceSession(approximate=True)
     assert session is not None
 
-    tagset1 = ["AHU", "Equipment"]
+    tagset1 = ["AHU", "Air", "Handler", "Equipment"]
     inferred, leftover = session.most_likely_tagsets(tagset1)
-    assert inferred == ["AHU"]
+    assert inferred == ["Air_Handling_Unit"]
     assert len(leftover) == 0
 
     tagset2 = ["Air", "Flow", "Sensor"]
@@ -254,16 +259,43 @@ def _graph_names(collection):
     return {c.identifier for c in collection.contexts()}
 
 
+def test_inference_defaults():
+    from brickschema.inference import VBISTagInferenceSession
+
+    tis = TagInferenceSession(load_brick=False)
+    assert tis.g._brick_version == "1.5"
+    vbis = VBISTagInferenceSession(brick_version="1.2")
+    assert vbis._graph._brick_version == "1.2"
+
+
+def test_reasonable_session_reuse_handles_retractions():
+    from brickschema.inference import OWLRLReasonableInferenceSession
+
+    EX = Namespace("urn:ex#")
+    session = OWLRLReasonableInferenceSession()
+    g = Graph()
+    g.add((EX.a, RDF.type, BRICK.Temperature_Sensor))
+    g.add((BRICK.Temperature_Sensor, RDFS.subClassOf, BRICK.Sensor))
+
+    session.expand(g)
+    assert (EX.a, RDF.type, BRICK.Sensor) in g
+
+    g.remove((EX.a, RDF.type, BRICK.Temperature_Sensor))
+    g.remove((EX.a, RDF.type, BRICK.Sensor))
+    session.expand(g)
+    assert (EX.a, RDF.type, BRICK.Sensor) not in g
+
+
 def test_compile_graph_collection_reads_named_graphs():
     # GraphCollection reads the union of its graphs, and compile() must add the
     # inferred triples to its default graph, not a fresh named one.
     EX = Namespace("urn:ex#")
     gc = GraphCollection(load_brick=True)
     gc.graph(EX["bldg"]).add((EX["a"], RDF.type, BRICK.Temperature_Sensor))
-    graph_names = _graph_names(gc) | {gc.default_context.identifier}
+    graph_names = _graph_names(gc) | {gc.default_graph.identifier}
 
     gc.compile(engine="shifty")
-    assert (EX["a"], BRICK.hasTag, TAG.Temperature) in gc.default_context
+    assert (EX["a"], BRICK.hasTag, TAG.Temperature) in gc.default_graph
     assert _graph_names(gc) <= graph_names
 
 

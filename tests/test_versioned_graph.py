@@ -117,3 +117,60 @@ def test_union_snapshot_preserves_triples_shared_by_named_graphs():
 
     assert shared in collection.graph_at(first_version)
     assert shared not in collection.graph_at(first_version, "urn:second")
+
+
+def test_same_changeset_add_remove_and_shared_timestamp_snapshot(tmp_path):
+    EX = Namespace("urn:ex#")
+    vgc = VersionedGraphCollection("sqlite://")
+    t1 = (EX.a, A, BRICK.Sensor)
+    t2 = (EX.b, A, BRICK.Sensor)
+
+    # Add then remove a new triple in the same changeset -> no-op
+    with vgc.new_changeset("urn:g") as cs:
+        cs.add(t1)
+        cs.remove(t1)
+    assert t1 not in vgc
+
+    # Add then remove an existing triple in the same changeset -> deleted
+    with vgc.new_changeset("urn:g") as cs:
+        cs.add(t1)
+    assert t1 in vgc
+    with vgc.new_changeset("urn:g") as cs:
+        cs.add(t1)
+        cs.remove(t1)
+    assert t1 not in vgc
+
+    # Remove then add an existing triple in the same changeset -> stays present
+    with vgc.new_changeset("urn:g") as cs:
+        cs.add(t1)
+    with vgc.new_changeset("urn:g") as cs:
+        cs.remove(t1)
+        cs.add(t1)
+    assert t1 in vgc
+
+    # Snapshot at v1 when v1 and v2 share a timestamp
+    vgc2 = VersionedGraphCollection("sqlite://")
+    ts = "2026-01-01T00:00:00"
+    with vgc2.new_changeset("urn:g1", ts=ts) as cs:
+        cs.add(t1)
+    v1 = vgc2.latest_version
+    with vgc2.new_changeset("urn:g2", ts=ts) as cs:
+        cs.add(t2)
+    snap = vgc2.graph_at(v1)
+    assert t1 in snap
+    assert t2 not in snap
+
+    # Blank-node shorthand and non-turtle load_file in Changeset + BrickBase methods
+    xml_path = tmp_path / "sample.xml"
+    xml_path.write_text(
+        '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+        '<rdf:Description rdf:about="urn:ex#xml_sensor">'
+        '<rdf:type rdf:resource="https://brickschema.org/schema/Brick#Sensor"/>'
+        "</rdf:Description></rdf:RDF>"
+    )
+    with vgc2.new_changeset("urn:g3") as cs:
+        cs.add((EX.room, BRICK.area, [(BRICK.value, Namespace("urn:v:")["10"])]))
+        cs.load_file(str(xml_path))
+    assert (EX.xml_sensor, A, BRICK.Sensor) in vgc2
+    assert "223p" in vgc2.get_extensions()
+    vgc2.expand("owlrl")

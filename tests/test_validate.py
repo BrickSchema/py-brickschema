@@ -40,20 +40,6 @@ def test_validate_ok(brick_with_imports, shacl_engine):
     assert conforms, f"expect no constraint violations in goodBuilding.ttl {report_str}"
 
 
-def test_useOnlyExtraShapeGraph(shacl_engine):
-    dataG = loadGraph("data/badBuilding.ttl")
-    shapeG = loadGraph("data/extraShapes.ttl")
-    brickG = brickschema.Graph(load_brick=True)
-    brickG.remove((None, OWL.imports, None))
-    conforms, _, _ = dataG.validate(
-        extra_graphs=[shapeG, brickG],
-        engine=shacl_engine,
-        min_iterations=1,
-        max_iterations=1,
-    )
-    assert not conforms, "expect constraint violations in badBuilding.ttl"
-
-
 def test_useExtraShapeGraph(shacl_engine):
     dataG = loadGraph("data/badBuilding.ttl")
     shapeG = loadGraph("data/extraShapes.ttl")

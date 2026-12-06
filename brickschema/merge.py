@@ -3,19 +3,20 @@ The `merge` module implements data integration methods for merging Brick graphs
 together. This is based on techniques described in 'Shepherding Metadata Through
 the Building Lifecycle' published in BuildSys 2020
 """
-from colorama import init as colorama_init
-from colorama import Fore, Style
-
-from rdflib import URIRef
-from collections import defaultdict
-import dedupe
-from .graph import Graph
-from dedupe._typing import TrainingData
 import sys
-from dedupe.core import unique
+from collections import defaultdict
 from typing import Any, List, Literal, Tuple
 
-colorama_init()
+import dedupe
+import dedupe.variables
+from colorama import Fore, Style
+from colorama import init as colorama_init
+from dedupe._typing import TrainingData
+from dedupe.core import unique
+from rdflib import URIRef
+
+from .graph import Graph
+
 DEBUG = False
 
 
@@ -34,12 +35,12 @@ def unify_entities(G, e1, e2):
     print(Style.BRIGHT + Fore.CYAN + f"Unifying {e1} and {e2}" + Style.RESET_ALL)
     e1 = URIRef(e1)
     e2 = URIRef(e2)
-    pos = G.predicate_objects(subject=e2)
+    pos = list(G.predicate_objects(subject=e2))
     for (p, o) in pos:
         G.remove((e2, p, o))
         G.add((e1, p, o))
 
-    sps = G.subject_predicates(object=e2)
+    sps = list(G.subject_predicates(object=e2))
     for (s, p) in sps:
         G.remove((s, p, e2))
         G.add((s, p, e1))
@@ -78,7 +79,7 @@ def flatten_features(features):
     for _, flist in features.items():
         for k, v in flist.items():
             if isinstance(v, (list, set)):
-                flist[k] = list(v)[0]
+                flist[k] = next(iter(v))
 
 
 def cluster_by_type(g1, g2, namespace):
@@ -110,12 +111,9 @@ def cluster_by_type(g1, g2, namespace):
 def _merge_features(fields, g1_features, g2_features):
     while True:
         if len(g1_features) == len(g2_features) == 1:
-            linked_records = (
-                (list(g1_features.keys())[0], list(g2_features.keys())[0]),
-                1.0,
-            )
-            g1_features = []
-            g2_features = []
+            linked_records = [
+                ((next(iter(g1_features.keys())), next(iter(g2_features.keys()))), 1.0)
+            ]
             break
 
         linker = dedupe.RecordLink(fields)
@@ -126,37 +124,22 @@ def _merge_features(fields, g1_features, g2_features):
             g1_features, g2_features, 0.0, constraint="one-to-one"
         )
 
-        # remove records from linked_records that are in confirmed_matches
-        for (e1, e2) in confirmed_matches:
-            idx = 0
-            while idx < len(linked_records):
-                pair = linked_records[idx]
-                for (pair, _) in linked_records:
-                    if e1 in pair or e2 in pair:
-                        linked_records.pop(idx)
-                        break
-                idx += 1
-
-        # replace linked record scores with 1.0 if the user explicitly
-        # marked them as equivalent. Then fill in other user-marked pairs
-        # of linked records at the end
-        idx = 0
-        while idx < len(confirmed_matches):
-            pair = confirmed_matches[idx]
-            for lidx, (lpair, _) in enumerate(linked_records):
-                if pair == lpair:
-                    linked_records[lidx] = (pair, 1.0)
-                    confirmed_matches.pop(idx)
-                    idx -= 1  # cancel out the increment
-                    break
-            idx += 1
-        linked_records.extend([(pair, 1.0) for pair in confirmed_matches])
+        # Override dedupe's predictions with any pairs explicitly confirmed by
+        # the user during labeling.
+        confirmed_entities = {e for pair in confirmed_matches for e in pair}
+        linked_records = [
+            (pair, score)
+            for pair, score in linked_records
+            if pair[0] not in confirmed_entities and pair[1] not in confirmed_entities
+        ]
+        linked_records.extend((pair, 1.0) for pair in confirmed_matches)
 
         print(
             Style.BRIGHT + Fore.YELLOW + "Is this matching correct?" + Style.RESET_ALL
         )
+        field_names = list(unique(var.field for var in fields))
         for (e1, e2), similarity in linked_records:
-            for field in unique(field["field"] for field in fields):
+            for field in field_names:
                 g1_val = g1_features[e1][field]
                 g2_val = g2_features[e2][field]
                 print(f"{g1_val:<50} | {g2_val:<50}")
@@ -183,6 +166,7 @@ def _merge_features(fields, g1_features, g2_features):
 
 
 def merge_type_cluster(g1, g2, namespace, similarity_threshold=0.9, merge_types=None):
+    colorama_init()
     if merge_types is None:
         merge_types = list(map(str, get_common_types(g1, g2, namespace)))
     _g1 = Graph(load_brick=True).from_triples(g1.triples((None, None, None)))
@@ -218,9 +202,8 @@ def merge_type_cluster(g1, g2, namespace, similarity_threshold=0.9, merge_types=
         flatten_features(g1_features)
         flatten_features(g2_features)
         fields = [
-            {"field": "uri", "type": "String"},
-            # {"field": "type", "type": "String"},
-            {"field": "label", "type": "String"},
+            dedupe.variables.String("uri"),
+            dedupe.variables.String("label"),
         ]
         while True:
             linked_records, leftover_g1, leftover_g2 = _merge_features(
@@ -252,26 +235,6 @@ def merge_type_cluster(g1, g2, namespace, similarity_threshold=0.9, merge_types=
     return G
 
 
-# def merge_record_linkage(g1, g2, namespace):
-#     g1_features = get_entity_feature_vectors(g1, namespace)
-#     g2_features = get_entity_feature_vectors(g2, namespace)
-#
-#     flatten_features(g1_features)
-#     flatten_features(g2_features)
-#
-#     fields = [
-#         {"field": "uri", "type": "String"},
-#         {"field": "type", "type": "String"},
-#         {"field": "label", "type": "String"},
-#     ]
-#     linker = dedupe.RecordLink(fields)
-#
-#     linker.prepare_training(g2_features, g1_features)
-#     dedupe.console_label(linker)
-#     linker.train()
-#     linked_records = linker.join(g1_features, g2_features, 0.0, constraint="one-to-one")
-
-
 def get_common_types(g1, g2, namespace):
     """
     Returns the list of types that are common to both graphs. A type is included
@@ -291,13 +254,13 @@ def get_common_types(g1, g2, namespace):
     }}"""
     )
 
-    g1types = set([x[0] for x in g1ents])
-    g2types = set([x[0] for x in g2ents])
+    g1types = {x[0] for x in g1ents}
+    g2types = {x[0] for x in g2ents}
     return list(g1types.intersection(g2types))
 
 
 # using code from dedupe.io
-def console_label(deduper: dedupe.api.ActiveMatching) -> None:  # noqa: C901
+def console_label(deduper: dedupe.api.ActiveMatching) -> List[Tuple[str, str]]:  # noqa: C901
     """
     Train a matcher instance (Dedupe, RecordLink, or Gazetteer) from the command line.
     Example
@@ -313,7 +276,7 @@ def console_label(deduper: dedupe.api.ActiveMatching) -> None:  # noqa: C901
 
     finished = False
     use_previous = False
-    fields = unique(field.field for field in deduper.data_model.primary_fields)
+    fields = list(unique(var.field for var in deduper.data_model.field_variables))
 
     buffer_len = 1  # Max number of previous operations
     examples_buffer: List[Tuple[Any, Literal["match", "distinct", "uncertain"]]] = []
@@ -341,7 +304,6 @@ def console_label(deduper: dedupe.api.ActiveMatching) -> None:  # noqa: C901
                         > 0
                     ):
                         examples_buffer.insert(0, (record_pair, "distinct"))
-                        # TODO: do i need to process these?
                     else:
                         break
             except IndexError:
@@ -389,7 +351,6 @@ def console_label(deduper: dedupe.api.ActiveMatching) -> None:  # noqa: C901
             mapped_items.add(record_pair[0]["uri"])
             mapped_items.add(record_pair[1]["uri"])
             confirmed_matches.append((record_pair[0]["uri"], record_pair[1]["uri"]))
-            # deduper.mark_pairs({'match': record_pair})
         elif user_input == "n":
             examples_buffer.insert(0, (record_pair, "distinct"))
         elif user_input == "u":
@@ -404,16 +365,12 @@ def console_label(deduper: dedupe.api.ActiveMatching) -> None:  # noqa: C901
         if len(examples_buffer) > buffer_len:
             record_pair, label = examples_buffer.pop()
             if label in {"distinct", "match"}:
-
-                examples: TrainingData
-                examples = {"distinct": [], "match": []}
+                examples: TrainingData = {"distinct": [], "match": []}
                 examples[label].append(record_pair)  # type: ignore
                 deduper.mark_pairs(examples)
 
     for record_pair, label in examples_buffer:
         if label in ["distinct", "match"]:
-
-            examples: TrainingData
             examples = {"distinct": [], "match": []}
             examples[label].append(record_pair)  # type: ignore
             deduper.mark_pairs(examples)

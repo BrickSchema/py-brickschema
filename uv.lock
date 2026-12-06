@@ -124,11 +124,9 @@ all = [
     { name = "bac0" },
     { name = "brick-tq-shacl" },
     { name = "brickschema-rdflib-sqlalchemy" },
-    { name = "click-spinner" },
     { name = "colorama" },
     { name = "dedupe" },
     { name = "flask" },
-    { name = "importlib-resources" },
     { name = "jinja2" },
     { name = "networkx", version = "3.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "networkx", version = "3.7", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -142,8 +140,6 @@ bacnet = [
     { name = "bac0" },
 ]
 brickify = [
-    { name = "click-spinner" },
-    { name = "importlib-resources" },
     { name = "jinja2" },
     { name = "pyyaml" },
     { name = "tabulate" },
@@ -204,11 +200,9 @@ requires-dist = [
     { name = "brickschema", extras = ["topquadrant"], marker = "extra == 'all'" },
     { name = "brickschema", extras = ["web"], marker = "extra == 'all'" },
     { name = "brickschema-rdflib-sqlalchemy", marker = "extra == 'persistence'", specifier = ">=0.7.1" },
-    { name = "click-spinner", marker = "extra == 'brickify'", specifier = ">=0.1.10" },
     { name = "colorama", marker = "extra == 'merge'", specifier = ">=0.4.6" },
     { name = "dedupe", marker = "extra == 'merge'", specifier = ">=3.0.3" },
     { name = "flask", marker = "extra == 'web'", specifier = ">=3.1.1" },
-    { name = "importlib-resources", marker = "extra == 'brickify'", specifier = ">=6.5.2" },
     { name = "jinja2", marker = "extra == 'brickify'", specifier = ">=3.1.6" },
     { name = "networkx", marker = "extra == 'networkx'", specifier = ">=3.0" },
     { name = "owlrl", specifier = ">=7.1.3" },
@@ -579,15 +573,6 @@ wheels = [
 ]
 
 [[package]]
-name = "click-spinner"
-version = "0.2.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/7a/1b/c52f8e09feab7d40577bc4da34300b78a8f44d6aaf9a2912b2ffd0edf337/click_spinner-0.2.0.tar.gz", hash = "sha256:01371550596bc18f1e1546bb2956745eed387235235e664bc96f8cc675b7d6e8", size = 3821, upload-time = "2026-06-23T19:25:07.477Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/60/5c/392b6cb50b890f82a9c3e74905704dcb47f4d495d8be64770bca26554680/click_spinner-0.2.0-py3-none-any.whl", hash = "sha256:e79634a419ccedd597c85bc24b5804f851fc7e07b1c1daf13d91576d78883522", size = 3758, upload-time = "2026-06-23T19:25:06.228Z" },
-]
-
-[[package]]
 name = "cloudpickle"
 version = "3.1.2"
 source = { registry = "https://pypi.org/simple" }
@@ -849,15 +834,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/a6/91/0ef39e4ef4407de276289a3759977ac3a8cc546f59c55d725750eae3f41b/importlib_metadata-10.2.0.tar.gz", hash = "sha256:9413a2029fd9ca5669d27f1386071bbfe3c7ebca0545692ec975088241fe1d79", size = 72457, upload-time = "2026-11-09T19:09:10.915Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/7f/61/0c0fae37eb561d8fddb788cbae0f227051628d70d67498a8a116c1f547d7/importlib_metadata-10.2.0-py3-none-any.whl", hash = "sha256:c7a4bf1c7479601f6b8e437cfc14f4f77028ba62a8f34ae95cd93d9774dfba51", size = 34109, upload-time = "2026-11-09T19:09:09.942Z" },
-]
-
-[[package]]
-name = "importlib-resources"
-version = "7.1.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/e4/06/b56dfa750b44e86157093bc8fca0ab81dccbf5260510de4eaf1cb69b5b99/importlib_resources-7.1.0.tar.gz", hash = "sha256:0722d4c6212489c530f2a145a34c0a7a3b4721bc96a15fada5930e2a0b760708", size = 44985, upload-time = "2026-04-12T16:36:09.232Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/8a/db/55a262f3606bebcae07cc14095338471ad7c0bbcaa37707e6f0ee49725b7/importlib_resources-7.1.0-py3-none-any.whl", hash = "sha256:1bd7b48b4088eddb2cd16382150bb515af0bd2c70128194392725f82ad2c96a1", size = 37232, upload-time = "2026-04-12T16:36:08.219Z" },
 ]
 
 [[package]]

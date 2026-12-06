@@ -10,15 +10,16 @@ import owlrl
 import logging
 from pathlib import Path
 from typing import List, Optional
+
+from . import namespaces as ns
+from . import shacl
 from .inference import (
+    HaystackInferenceSession,
     OWLRLNaiveInferenceSession,
     OWLRLReasonableInferenceSession,
     TagInferenceSession,
-    HaystackInferenceSession,
     VBISTagInferenceSession,
 )
-from . import namespaces as ns
-from . import shacl
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +33,23 @@ class BrickBase(rdflib.Graph):
     def _load_packaged_turtle(self, load, resource, **kwargs):
         path = f"ontologies/{self._brick_version}/{resource}"
         data = pkgutil.get_data(__name__, path)
+        if data is None:
+            raise FileNotFoundError(
+                f"Packaged resource {path!r} not found for Brick {self._brick_version}"
+            )
         load(source=io.StringIO(data.decode()), format="turtle", **kwargs)
+
+    def _extension_resource(self, extension_name):
+        extension_dir = (
+            Path(__file__).parent / "ontologies" / self._brick_version / "extensions"
+        )
+        prefixed = f"brick_extension_{extension_name}.ttl"
+        if (extension_dir / prefixed).is_file():
+            return f"extensions/{prefixed}"
+        plain = f"{extension_name}.ttl"
+        if (extension_dir / plain).is_file():
+            return f"extensions/{plain}"
+        return f"extensions/{prefixed}"
 
     def rebuild_tag_lookup(self, brick_file=None):
         """
@@ -40,7 +57,10 @@ class BrickBase(rdflib.Graph):
         This is broken out as its own method because it is potentially an expensive operation.
         """
         self._tagbackend = TagInferenceSession(
-            rebuild_tag_lookup=True, brick_file=brick_file, approximate=False
+            rebuild_tag_lookup=True,
+            brick_version=self._brick_version,
+            brick_file=brick_file,
+            approximate=False,
         )
 
     def to_networkx(self):
@@ -80,7 +100,10 @@ class BrickBase(rdflib.Graph):
         for c in classlist:
             subclasses = set(self.subjects(subclass_path, c))
             narrower = (subclasses & candidates) - {c}
-            if not narrower or narrower.issubset(self.objects(c, equivalent_path)):
+            equiv = set(self.objects(c, equivalent_path)) | set(
+                self.subjects(equivalent_path, c)
+            )
+            if not narrower or narrower.issubset(equiv):
                 specific.append(c)
 
         return specific
@@ -125,13 +148,10 @@ class BrickBase(rdflib.Graph):
         """
         try:
             from . import web
-        except ImportError:
-            warn(
+        except ImportError as e:
+            raise ImportError(
                 "Using the webserver requires the 'web' option:\n\n\tpip install brickschema[web]"
-            )
-            import sys
-
-            sys.exit(1)
+            ) from e
         srv = web.Server(self, ignore_prefixes=ignore_prefixes or [])
         srv.start(address)
 
@@ -146,10 +166,13 @@ class BrickBase(rdflib.Graph):
             Path(__file__).parent / "ontologies" / self._brick_version / "extensions"
         )
         prefix = "brick_extension_"
-        return sorted(
-            p.name[len(prefix) : -len(".ttl")]
-            for p in extension_path.glob(f"{prefix}*.ttl")
-        )
+        extensions = []
+        for p in extension_path.glob("*.ttl"):
+            name = p.name[: -len(".ttl")]
+            if name.startswith(prefix):
+                name = name[len(prefix) :]
+            extensions.append(name)
+        return sorted(extensions)
 
     def get_alignments(self):
         """
@@ -256,7 +279,7 @@ class BrickBase(rdflib.Graph):
         elif profile == "vbis":
             VBISTagInferenceSession(brick_version=self._brick_version).expand(self)
         else:
-            raise Exception(f"Invalid profile '{profile}'")
+            raise ValueError(f"Invalid profile {profile!r}")
 
         if simplify:
             self.simplify()
@@ -268,17 +291,22 @@ class BrickBase(rdflib.Graph):
         Simplification consists of the following steps:
         - remove all "a owl:Thing", "a owl:Nothing" triples
         - remove all "a <blank node" triples
-        - remove all "X owl:sameAs Y" triples
+        - remove all "X owl:sameAs X" triples
+        - remove generalized-RDF triples with literal subjects
         """
-        for entity, etype in self.subject_objects(ns.RDF.type):
+        for entity, etype in list(self.subject_objects(ns.RDF.type)):
             if etype in [ns.OWL.Thing, ns.OWL.Nothing]:
                 self.remove((entity, ns.A, etype))
             elif isinstance(etype, rdflib.BNode):
                 self.remove((entity, ns.A, etype))
 
-        for a, b in self.subject_objects(ns.OWL.sameAs):
+        for a, b in list(self.subject_objects(ns.OWL.sameAs)):
             if a == b:
                 self.remove((a, ns.OWL.sameAs, b))
+
+        for s, p, o in list(self.triples((None, None, None))):
+            if isinstance(s, rdflib.Literal):
+                self.remove((s, p, o))
 
 
 class GraphCollection(rdflib.Dataset, BrickBase):
@@ -310,9 +338,6 @@ class GraphCollection(rdflib.Dataset, BrickBase):
         self._load_brick = load_brick
         self._load_brick_nightly = load_brick_nightly
         self._graph_init()
-        # subset of graphs in the store to use; if this is length-0, then
-        # all graphs are used
-        self._subset = set()
 
     def __iter__(self):
         """Iterates over all quads in the store"""
@@ -321,11 +346,11 @@ class GraphCollection(rdflib.Dataset, BrickBase):
 
     def load_graph(
         self,
-        filename: str = None,
-        source: io.IOBase = None,
-        format: str = None,
-        graph: rdflib.Graph = None,
-        graph_name: rdflib.URIRef = None,
+        filename: str | None = None,
+        source: io.IOBase | None = None,
+        format: str | None = None,
+        graph: rdflib.Graph | None = None,
+        graph_name: rdflib.URIRef | None = None,
     ):
         """
         Imports the triples contained in the indicated file (or graph) into the graph.
@@ -397,10 +422,7 @@ class GraphCollection(rdflib.Dataset, BrickBase):
         Returns:
             list: list of graph names
         """
-        if self._subset:
-            return list(self._subset)
-        else:
-            return [g.identifier for g in self.graphs()]
+        return [g.identifier for g in self.graphs()]
 
     def load_alignment(self, alignment_name):
         """
@@ -417,7 +439,7 @@ class GraphCollection(rdflib.Dataset, BrickBase):
         Use get_extensions() to get a list of extensions
         """
         self._load_packaged_turtle(
-            self.load_graph, f"extensions/brick_extension_{extension_name}.ttl"
+            self.load_graph, self._extension_resource(extension_name)
         )
 
     def contexts(self, triple=None):
@@ -426,8 +448,6 @@ class GraphCollection(rdflib.Dataset, BrickBase):
         If triple is specified, iterate over all contexts the triple is in.
         """
         for context in self.store.contexts(triple):
-            if len(self._subset) > 0 and context not in self._subset:
-                continue
             if isinstance(context, rdflib.Graph):
                 # TODO: One of these should never happen and probably
                 # should raise an exception rather than smoothing over
@@ -518,9 +538,8 @@ class Graph(BrickBase):
                 f"{', '.join(formats)}:\n  " + "\n  ".join(errors)
             )
         else:
-            raise Exception(
-                "Must provide either a filename or file-like\
-source to load_file"
+            raise ValueError(
+                "Must provide either a filename or file-like source to load_file"
             )
         return self
 
@@ -609,5 +628,5 @@ source to load_file"
         Use get_extensions() to get a list of extensions
         """
         self._load_packaged_turtle(
-            self.load_file, f"extensions/brick_extension_{extension_name}.ttl"
+            self.load_file, self._extension_resource(extension_name)
         )

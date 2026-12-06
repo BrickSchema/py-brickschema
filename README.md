@@ -100,7 +100,7 @@ validation, `compile()` or `expand()`.
 
 `brickschema` makes it easier to employ reasoning on your graphs. Simply call the `expand` method on the Graph object with one of the following profiles:
 - `"rdfs"`: RDFS reasoning
-- `"owlrl"`: OWL-RL reasoning (using 1 of 3 implementations below)
+- `"owlrl"`: OWL-RL reasoning (using one of the two implementations below)
 - `"vbis"`: add VBIS tags to Brick entities
 
 SHACL-AF rules (which is how Brick infers classes from tags, among other
@@ -123,10 +123,9 @@ print(f"Inferred graph has {len(g)} triples")
 
 
 For the `owlrl` profile the package defaults to the fastest available
-implementation, `reasonable`.
-- OWLRL (default, native Python implementation): `pip install brickschema`
-
-To use a specific reasoner, specify `"reasonable"` or `"owlrl"` as the value for the `backend` argument to `graph.expand`.
+implementation, `reasonable`. To use a specific reasoner, specify
+`"reasonable"` or `"owlrl"` as the value for the `backend` argument to
+`graph.expand`.
 
 ### Haystack Translation
 

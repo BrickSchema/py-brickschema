@@ -83,7 +83,7 @@ Table of Contents
    merging
    brickify/index.rst
 
-   source/brickschema
+   source/modules
 
 
 Indices and tables

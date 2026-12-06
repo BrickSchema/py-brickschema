@@ -11,12 +11,21 @@ from brickschema.namespaces import BRICK
 runner = CliRunner()
 
 
-def test_rac():
+def test_rac(tmp_path):
+    output = tmp_path / "rac.brick.ttl"
     result = runner.invoke(
-        app, ["tests/data/brickify/RAC/rac.xls", "--input-type", "rac"], input="\n"
+        app,
+        [
+            "tests/data/brickify/RAC/rac.xls",
+            "--input-type",
+            "rac",
+            "--output",
+            str(output),
+        ],
+        input="\n",
     )
-    print(result.stdout)
-    assert result.exit_code == 0
+    assert result.exit_code == 0, result.output
+    assert output.exists()
 
 
 @pytest.mark.parametrize("custom_config", [False, True])
@@ -77,7 +86,8 @@ def test_haystack_ttl(tmp_path, monkeypatch, custom_config):
     assert (URIRef("urn:example:vav"), RDF.type, BRICK.VAV) in Graph().parse(output)
 
 
-def test_jinja2():
+def test_jinja2(tmp_path):
+    output = tmp_path / "jinja2.brick.ttl"
     result = runner.invoke(
         app,
         [
@@ -86,13 +96,16 @@ def test_jinja2():
             "csv",
             "--config",
             "tests/data/brickify/jinja2/template.yml",
+            "--output",
+            str(output),
         ],
     )
-    print(result.stdout)
-    assert result.exit_code == 0
+    assert result.exit_code == 0, result.output
+    assert output.exists()
 
 
-def test_rdf():
+def test_rdf(tmp_path):
+    output = tmp_path / "rdf.brick.ttl"
     result = runner.invoke(
         app,
         [
@@ -101,13 +114,16 @@ def test_rdf():
             "rdf",
             "--config",
             "tests/data/brickify/rdf/template.yml",
+            "--output",
+            str(output),
         ],
     )
-    print(result.stdout)
-    assert result.exit_code == 0
+    assert result.exit_code == 0, result.output
+    assert output.exists()
 
 
-def test_tsv():
+def test_tsv(tmp_path):
+    output = tmp_path / "tsv.brick.ttl"
     result = runner.invoke(
         app,
         [
@@ -116,7 +132,20 @@ def test_tsv():
             "tsv",
             "--config",
             "tests/data/brickify/tsv/template.yml",
+            "--output",
+            str(output),
         ],
     )
-    print(result.stdout)
-    assert result.exit_code == 0
+    assert result.exit_code == 0, result.output
+    assert output.exists()
+
+
+def test_minify_graph():
+    from brickschema.brickify.util import minify_graph
+
+    g = Graph()
+    g.add((URIRef("urn:ex#s1"), RDF.type, BRICK.Temperature_Sensor))
+    g.add((URIRef("urn:ex#s1"), RDF.type, BRICK.Sensor))
+    minify_graph(g, "brickschema/ontologies/1.5/Brick.ttl")
+    assert (URIRef("urn:ex#s1"), RDF.type, BRICK.Temperature_Sensor) in g
+    assert (URIRef("urn:ex#s1"), RDF.type, BRICK.Sensor) not in g

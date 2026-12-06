@@ -83,12 +83,11 @@ class OWLRLReasonableInferenceSession:
         """
         try:
             from reasonable import PyReasoner
-        except ImportError:
+        except ImportError as e:
             raise ImportError(
-                "'reasonable' package not found. Install\
-support for the reasonable Reasoner with 'pip install brickschema[reasonable].\
-Currently only works on Linux and MacOS"
-            )
+                "'reasonable' package not found. Install it with "
+                "'pip install reasonable'."
+            ) from e
         self.r = PyReasoner()
 
     def expand(self, graph):
@@ -98,9 +97,19 @@ Currently only works on Linux and MacOS"
         Args:
             graph (brickschema.graph.Graph): a Graph object containing triples
         """
-        self.r.from_graph(graph)
+        # owlrl's RDFS closure can assert `literal a rdfs:Resource`, which
+        # reasonable rejects because RDF 1.1 disallows literal subjects.
+        if any(isinstance(s, rdflib.Literal) for s in graph.subjects()):
+            source = rdflib.Graph()
+            for s, p, o in graph.triples((None, None, None)):
+                if not isinstance(s, rdflib.Literal):
+                    source.add((s, p, o))
+        else:
+            source = graph
+        self.r.update_graph(source)
         triples = self.r.reason()
-        graph.add(*triples)
+        for triple in triples:
+            graph.add(triple)
 
 
 class VBISTagInferenceSession:
@@ -122,15 +131,19 @@ class VBISTagInferenceSession:
         A VBISTagInferenceSession object
     """
 
-    def __init__(self, alignment_file=None, master_list_file=None, brick_version="1.3"):
+    def __init__(self, alignment_file=None, master_list_file=None, brick_version="1.5"):
         self._alignment_file = alignment_file
         self._master_list_file = master_list_file
 
         from .graph import Graph
 
-        self._graph = Graph()
+        self._graph = Graph(brick_version=brick_version)
         if self._alignment_file is None:
-            self._graph.load_alignment("VBIS")
+            if brick_version == "1.1":
+                data, _ = _get_versioned_data(brick_version, "Brick-VBIS-alignment.ttl")
+                self._graph.load_file(source=io.StringIO(data.decode()), format="turtle")
+            else:
+                self._graph.load_alignment("VBIS")
         else:
             self._graph.load_file(self._alignment_file)
 
@@ -209,28 +222,11 @@ class VBISTagInferenceSession:
         Given a list of Brick classes (rdflib.URIRef), return the most specific one
         (the one that is not a superclass of the others)
         """
-        candidates = {}
-        for brickclass in classlist:
-            sc_query = f"SELECT ?subclass WHERE {{ ?subclass rdfs:subClassOf+ <{brickclass}> }}"
-            subclasses = set([x[0] for x in graph.query(sc_query)])
-            # if there are NO subclasses of 'brickclass', then it is specific
-            if len(subclasses) == 0:
-                candidates[brickclass] = 0
-                continue
-            # 'subclasses' are the subclasses of 'brickclass'. If any of these appear in
-            # 'classlist', then we know that 'brickclass' is not the most specific
-            intersection = set(classlist).intersection(subclasses)
-            if len(intersection) == 1 and brickclass in intersection:
-                candidates[brickclass] = 1
-            else:
-                candidates[brickclass] = len(intersection)
-        most_specific = None
-        mincount = float("inf")
-        for specific, score in candidates.items():
-            if score < mincount:
-                most_specific = specific
-                mincount = score
-        return most_specific
+        specific = graph.get_most_specific_class(list(classlist))
+        for brickclass in specific:
+            if brickclass in self._class2pattern:
+                return brickclass
+        return specific[0] if specific else None
 
     def lookup_brick_class(self, vbistag):
         """
@@ -261,7 +257,7 @@ class TagInferenceSession:
     def __init__(
         self,
         load_brick=True,
-        brick_version="1.3",
+        brick_version="1.5",
         rebuild_tag_lookup=False,
         approximate=False,
         brick_file=None,
@@ -312,10 +308,10 @@ class TagInferenceSession:
         }"""
         )
         class2tag = defaultdict(set)
-        for (cname, tag) in res:
-            cname = cname.split("#")[1]
-            tag = tag.split("#")[1]
-            class2tag[cname].add(tag)
+        for cname, tag in res:
+            cname_str = cname.split("#")[1]
+            tag_str = tag.split("#")[1]
+            class2tag[cname_str].add(tag_str)
         for cname, tagset in class2tag.items():
             self.lookup[tuple(sorted(tagset))].add(cname)
 
@@ -357,8 +353,8 @@ class TagInferenceSession:
     def _translate_tags(self, tags):
         """"""
         output_tags = []
-        for tag in tags:
-            tag = tag.lower()
+        for raw_tag in tags:
+            tag = raw_tag.lower()
             if tag not in tagmap:
                 output_tags.append(tag)
                 continue
@@ -442,7 +438,7 @@ class TagInferenceSession:
         )
 
         leftover = s.difference(most_likely[0][1])
-        most_likely_classes = list(set([list(x[0])[0] for x in most_likely]))
+        most_likely_classes = list({next(iter(x[0])) for x in most_likely})
         # return most likely classes (list) and leftover tags
         # (what of 'orig_s' wasn't used)
         if num < 0:
@@ -467,8 +463,8 @@ class TagInferenceSession:
         )
         for ent, tag in res:
             entity_tags[ent].add(tag)
-        for entity, tagset in entity_tags.items():
-            tagset = list(map(lambda x: x.split("#")[-1], tagset))
+        for entity, raw_tags in entity_tags.items():
+            tagset = [x.split("#")[-1] for x in raw_tags]
             lookup = self.lookup_tagset(tagset)
             if len(lookup) == 0:
                 continue
@@ -547,7 +543,7 @@ class HaystackInferenceSession(TagInferenceSession):
         else:
             non_point_tags = set(tagset).difference(self._point_tags)
             non_point_tags.add("equip")
-            inferred_equip_classes, leftover_equip = self.most_likely_tagsets(
+            inferred_equip_classes, _leftover_equip = self.most_likely_tagsets(
                 non_point_tags
             )
             inferred_equip_classes = [
@@ -560,8 +556,8 @@ class HaystackInferenceSession(TagInferenceSession):
 
         # check if this is a point; if so, infer what it is
         if set(tagset).intersection(self._point_tags):
-            tagset = set(tagset).difference(set(["equip"]))
-            inferred_point_classes, leftover_points = self.most_likely_tagsets(tagset)
+            tagset = set(tagset).difference({"equip"})
+            inferred_point_classes, _leftover_points = self.most_likely_tagsets(tagset)
             inferred_point_classes = [
                 c for c in inferred_point_classes if self._is_point(c)
             ]
@@ -609,8 +605,8 @@ class HaystackInferenceSession(TagInferenceSession):
     def _translate_tags(self, haystack_tags):
         """"""
         output_tags = []
-        for tag in haystack_tags:
-            tag = tag.lower()
+        for raw_tag in haystack_tags:
+            tag = raw_tag.lower()
             if tag not in tagmap:
                 output_tags.append(tag)
                 continue
@@ -688,7 +684,7 @@ def _get_common_prefix(list_of_strings):
     def all_same(x):
         return all(x[0] == y for y in x)
 
-    char_tuples = zip(*list_of_strings)
+    char_tuples = zip(*list_of_strings, strict=False)
     prefix_tuples = itertools.takewhile(all_same, char_tuples)
     return "".join(x[0] for x in prefix_tuples).strip("-")
 

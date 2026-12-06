@@ -8,7 +8,7 @@ the graph.
 Please read `Shapes Constraint Language (SHACL)`_
 to see how it is used to validate RDF graphs against a set of constraints.
 
-.. _`Shapes Contraint Language (SHACL)`: https://www.w3.org/TR/shacl
+.. _`Shapes Constraint Language (SHACL)`: https://www.w3.org/TR/shacl
 
 Example
 ~~~~~~~

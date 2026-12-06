@@ -1,6 +1,6 @@
+import importlib.resources
 from typing import Optional
 
-import importlib_resources
 import rdflib
 
 from brickschema.brickify.src.handlers.Handler.Handler import Handler
@@ -36,7 +36,7 @@ class HaystackHandler(Handler):
         self.hs_graph.parse(
             source="https://project-haystack.org/download/defs.ttl", format="turtle"
         )
-        analogy = importlib_resources.files(conversions).joinpath("analogy.ttl")
+        analogy = importlib.resources.files(conversions).joinpath("analogy.ttl")
         self.h2b_graph.parse(data=analogy.read_bytes(), format="turtle")
 
     def ingest_data(self):

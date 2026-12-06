@@ -73,7 +73,7 @@ class SQLORM:
     basic relationships between them.
     """
 
-    def __init__(self, graph, connection_string="sqlite://brick_orm.db"):
+    def __init__(self, graph, connection_string="sqlite:///brick_orm.db"):
         """
         Creates a new ORM instance over the given Graph using SQLAlchemy.
         The ORM does not capture *all* information expressed in a Brick model,
@@ -147,7 +147,7 @@ class SQLORM:
             }
         }"""
         )
-        for (loc_name, loc_type, equip_name) in res:
+        for (loc_name, _loc_type, equip_name) in res:
             # get existing equip object
             equip = (
                 self.session.query(Equipment).filter(Equipment.name == equip_name).one()
@@ -211,7 +211,7 @@ class _DynamicORM:
 
         # get equipment instances
         self.instances = {}
-        for name, klass in self.equipment_classes.items():
+        for _name, klass in self.equipment_classes.items():
             res = self.graph.query(
                 f"""SELECT ?inst ?point ?pointtype WHERE {{
                 ?inst a <{klass.URI}> .
@@ -222,11 +222,11 @@ class _DynamicORM:
             for (inst, point, pointtype) in res:
                 inst_name = inst.split("#")[-1]
                 class_inst = self.instances.get(inst_name, klass())
-                pointtype = pointtype.split("#")[-1]
-                if pointtype not in self.point_classes:
-                    logger.debug("No point class %s for %s", pointtype, klass)
+                point_type_name = pointtype.split("#")[-1]
+                if point_type_name not in self.point_classes:
+                    logger.debug("No point class %s for %s", point_type_name, klass)
                     continue
-                point_class = self.point_classes[pointtype]
+                point_class = self.point_classes[point_type_name]
                 point_inst = point_class()
                 point_inst.name = point
                 class_inst.name = inst_name

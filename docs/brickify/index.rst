@@ -1,5 +1,5 @@
 Brickify tool
-=========
+=============
 
 .. tip::
    To use this feature, install brickschema with the "brickify" feature: `pip install brickschema[brickify]` or `pip install brickschema[all]`
@@ -133,6 +133,9 @@ Will produce in bldg.ttl:
 
 
 
-.. include:: handler.rst
-.. include:: table_handler.rst
-.. include:: haystack_handler.rst
+.. toctree::
+   :maxdepth: 2
+
+   handler
+   table_handler
+   haystack_handler

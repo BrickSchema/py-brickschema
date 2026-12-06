@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Optional, List
 
 from jinja2 import Template
+import typer
 from typer import progressbar
 
 from brickschema.brickify.src.handlers.Handler.Handler import Handler
@@ -111,4 +112,4 @@ class TableHandler(Handler):
                             print(e)
                             print(query_str)
                             traceback.print_exc()
-                            exit(1)
+                            raise typer.Exit(code=1) from e

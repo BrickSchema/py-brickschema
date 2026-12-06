@@ -1,6 +1,6 @@
 from brickschema import Graph, GraphCollection
-from brickschema.namespaces import BRICK, UNIT, A
-from rdflib import Namespace, Literal, URIRef
+from brickschema.namespaces import BACNET, BACNET2020, BRICK, OWL, UNIT, A
+from rdflib import Literal, Namespace, URIRef
 
 
 def test_specific_classes():
@@ -27,6 +27,43 @@ def test_specific_classes():
     classlist = [BRICK.HVAC_Equipment, BRICK.Chiller, BRICK.Absorption_Chiller]
     specific = g.get_most_specific_class(classlist)
     assert specific == [BRICK.Absorption_Chiller]
+
+    # Asymmetric owl:equivalentClass should treat both classes as equally specific
+    EX = Namespace("urn:ex#")
+    eq_graph = Graph()
+    eq_graph.add((EX.A, OWL.equivalentClass, EX.B))
+    assert eq_graph.get_most_specific_class([EX.A, EX.B]) == [EX.A, EX.B]
+
+
+def test_extensions_and_bacnet_namespace():
+    g15 = Graph(brick_version="1.5")
+    assert "223p" in g15.get_extensions()
+    g15.load_extension("223p")
+    assert len(g15) > 0
+    assert dict(g15.namespaces())["bacnet"] == URIRef(BACNET)
+
+    g14 = Graph(brick_version="1.4")
+    assert dict(g14.namespaces())["bacnet"] == URIRef(BACNET2020)
+
+    g_future = Graph(brick_version="1.6")
+    assert dict(g_future.namespaces())["bacnet"] == URIRef(BACNET)
+
+
+def test_collection_expand_owlrl(owlrl_inference_backend):
+    EX = Namespace("urn:ex#")
+    gc = GraphCollection()
+    gc.graph(EX.bldg).add((EX.a, A, BRICK.Temperature_Sensor))
+    gc.add((BRICK.Temperature_Sensor, URIRef("http://www.w3.org/2000/01/rdf-schema#subClassOf"), BRICK.Sensor))
+    gc.expand("owlrl", backend=owlrl_inference_backend)
+    assert (EX.a, A, BRICK.Sensor) in gc
+
+
+def test_expand_rdfs_then_owlrl():
+    EX = Namespace("urn:ex#")
+    g = Graph(load_brick=True)
+    g.add((EX.a, A, BRICK.Temperature_Sensor))
+    g.expand("rdfs+owlrl")
+    assert (EX.a, A, BRICK.Sensor) in g
 
 
 def test_add_fancy():

@@ -1,10 +1,9 @@
+import importlib.resources
 import re
 from pathlib import Path
-from typing import Optional, List
+from typing import List, Optional
 
-import importlib_resources
 import rdflib
-import typer
 from typer import progressbar
 
 from brickschema.brickify.util import bind_namespaces, load_config
@@ -35,16 +34,11 @@ class Handler:
                 self.config = load_config(config, config_file)
         elif module_path:
             config_file = module_path[-1]
-            with importlib_resources.path(*module_path) as data_file:
-                with open(data_file, "r") as config:
-                    self.config = load_config(config, config_file)
+            resource = importlib.resources.files(module_path[0]).joinpath(config_file)
+            with resource.open("r", encoding="utf-8") as config:
+                self.config = load_config(config, config_file)
         else:
-            typer.echo(
-                typer.style(
-                    "[ERROR] No configuration specified!",
-                    fg=typer.colors.RED,
-                )
-            )
+            raise ValueError("No configuration specified")
 
     def update_namespaces(
         self,
@@ -106,13 +100,11 @@ class Handler:
         In the implementations of specific handlers, this method would be overridden to perform and append data to the output graph
         based on additional inference.
         """
-        pass
 
     def clean_up(self):
         """
         In the implementations of specific handlers, this method would be overridden to clean the graphs, remove intermediate data, etc.
         """
-        pass
 
     def convert(self, building_prefix, building_namespace, site_prefix, site_namespace):
         """

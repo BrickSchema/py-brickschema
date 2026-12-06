@@ -8,9 +8,10 @@ from rdflib.graph import DATASET_DEFAULT_GRAPH_ID
 from rdflib import plugin, URIRef
 from rdflib.store import Store
 from rdflib_sqlalchemy import registerplugins
-from sqlalchemy import text, Row
+from sqlalchemy import Row, text
 import pickle
-from .graph import Graph, BrickBase
+from . import namespaces as ns
+from .graph import BrickBase, Graph
 
 registerplugins()
 logger = logging.getLogger(__name__)
@@ -51,6 +52,12 @@ class PersistentGraph(Graph):
         super()._graph_init()
 
 
+def _matches_pattern(triple, pattern):
+    return all(
+        pat is None or val == pat for val, pat in zip(triple, pattern, strict=True)
+    )
+
+
 class Changeset(Graph):
     def __init__(self, graph_name):
         super().__init__()
@@ -58,32 +65,40 @@ class Changeset(Graph):
         self.uid = uuid.uuid4()
         self.additions = []
         self.deletions = []
+        self._operations = []
 
-    def add(self, triple):
+    def add(self, *triples):
         """
-        Add a triple to the changeset
+        Add triples to the changeset
         """
-        self.additions.append(triple)
-        super().add(triple)
+        for triple in triples:
+            assert len(triple) == 3
+            if isinstance(triple[2], (list, tuple)):
+                super().add(triple)
+            else:
+                self.additions.append(triple)
+                self._operations.append(("add", triple))
+                super().add(triple)
 
-    def load_file(self, filename):
-        g = Graph()
-        g.parse(filename, format="turtle")
-        self.additions.extend(g.triples((None, None, None)))
-        self += g
+    def load_file(self, filename=None, source=None, format=None):
+        g = Graph().load_file(filename=filename, source=source, format=format)
+        self.add(*g.triples((None, None, None)))
 
         # propagate namespaces
-        for pfx, ns in g.namespace_manager.namespaces():
-            self.bind(pfx, ns)
+        for pfx, namespace in g.namespace_manager.namespaces():
+            self.bind(pfx, namespace)
+        return self
 
     def remove(self, triple):
         self.deletions.append(triple)
+        self._operations.append(("remove", triple))
         super().remove(triple)
 
 
 class VersionedGraphCollection(ConjunctiveGraph, BrickBase):
-    def __init__(self, uri: str, *args, **kwargs):
+    def __init__(self, uri: str, *args, brick_version: str = "1.5", **kwargs):
         """
+        Create a versioned graph collection backed by a SQLite SQLAlchemy store.
         To create an in-memory store, use uri="sqlite://"
         """
         store = plugin.get("SQLAlchemy", Store)(identifier=URIRef("my_store"))
@@ -92,11 +107,17 @@ class VersionedGraphCollection(ConjunctiveGraph, BrickBase):
         # the store is opened. A fixed name survives both.
         kwargs.setdefault("identifier", DATASET_DEFAULT_GRAPH_ID)
         super().__init__(store, *args, **kwargs)
+        self._brick_version = brick_version
         self.open(uri, create=True)
+        ns.bind_prefixes(self, brick_version=self._brick_version)
         self._precommit_hooks = {}
         self._postcommit_hooks = {}
 
         with self.conn() as conn:
+            if conn.dialect.name != "sqlite":
+                raise ValueError(
+                    "VersionedGraphCollection requires a SQLite SQLAlchemy URL"
+                )
             conn.execute(text("PRAGMA journal_mode=WAL;"))
             conn.execute(text(changeset_table_defn))
             conn.execute(text(changeset_table_idx))
@@ -105,10 +126,12 @@ class VersionedGraphCollection(ConjunctiveGraph, BrickBase):
     @property
     def latest_version(self):
         with self.conn() as conn:
-            rows = conn.execute(text(
-                "SELECT id, timestamp from changesets "
-                "ORDER BY timestamp DESC, rowid DESC LIMIT 1"
-            ))
+            rows = conn.execute(
+                text(
+                    "SELECT id, timestamp from changesets "
+                    "ORDER BY timestamp DESC, rowid DESC LIMIT 1"
+                )
+            )
             res = rows.fetchone()
             return res._asdict() if res else None
 
@@ -116,11 +139,13 @@ class VersionedGraphCollection(ConjunctiveGraph, BrickBase):
         """Returns the version timestamp most immediately
         *before* the given iso8601-formatted timestamp"""
         with self.conn() as conn:
-            rows = conn.execute(text(
-                "SELECT timestamp from changesets "
-                "WHERE timestamp < :ts "
-                "ORDER BY timestamp DESC LIMIT 1"),
-                                {"ts": ts}
+            rows = conn.execute(
+                text(
+                    "SELECT timestamp from changesets "
+                    "WHERE timestamp < :ts "
+                    "ORDER BY timestamp DESC LIMIT 1"
+                ),
+                {"ts": ts},
             )
             res = rows.fetchone()
             return res[0] if res else None
@@ -136,7 +161,7 @@ class VersionedGraphCollection(ConjunctiveGraph, BrickBase):
         with self._history_transaction(write=True) as conn:
             latest = self.latest_version
             if latest is None:
-                raise Exception("No changesets to undo")
+                raise ValueError("No changesets to undo")
             changeset_id = latest["id"]
             logger.info(f"Undoing changeset {changeset_id}")
             rows = conn.execute(
@@ -159,7 +184,7 @@ class VersionedGraphCollection(ConjunctiveGraph, BrickBase):
                 text("SELECT id FROM redos ORDER BY rowid DESC LIMIT 1")
             ).scalar()
             if changeset_id is None:
-                raise Exception("No changesets to redo")
+                raise ValueError("No changesets to redo")
             logger.info(f"Redoing changeset {changeset_id}")
             rows = conn.execute(
                 text("SELECT * FROM redos WHERE id = :id ORDER BY rowid"),
@@ -189,14 +214,22 @@ class VersionedGraphCollection(ConjunctiveGraph, BrickBase):
         """
         with self.conn() as conn:
             if graph is None:
-                rows = conn.execute(text(
-                    "SELECT DISTINCT id, graph, timestamp from changesets "
-                    "ORDER BY timestamp DESC"
-                    ))
+                rows = conn.execute(
+                    text(
+                        "SELECT id, graph, timestamp from changesets "
+                        "GROUP BY id, graph, timestamp "
+                        "ORDER BY timestamp DESC, MAX(rowid) DESC"
+                    )
+                )
             else:
-                rows = conn.execute(text(
-                    "SELECT DISTINCT id, graph, timestamp from changesets "
-                    "WHERE graph = :g ORDER BY timestamp DESC").bindparams(g=graph)
+                rows = conn.execute(
+                    text(
+                        "SELECT id, graph, timestamp from changesets "
+                        "WHERE graph = :g "
+                        "GROUP BY id, graph, timestamp "
+                        "ORDER BY timestamp DESC, MAX(rowid) DESC"
+                    ),
+                    {"g": str(graph)},
                 )
             return list(rows)
 
@@ -234,20 +267,28 @@ class VersionedGraphCollection(ConjunctiveGraph, BrickBase):
             if ts is None:
                 ts = datetime.now().isoformat()
             graph = self.get_context(graph_name)
-            requested_additions = dict.fromkeys(cs.additions)
-            subjects = list(dict.fromkeys(s for s, _, _ in requested_additions))
-            additions = requested_additions.copy()
+            desired_additions = {}
+            desired_deletions = {}
+            for op, item in cs._operations:
+                if op == "add":
+                    desired_deletions.pop(item, None)
+                    desired_additions[item] = None
+                else:
+                    for pending in [
+                        t for t in desired_additions if _matches_pattern(t, item)
+                    ]:
+                        desired_additions.pop(pending, None)
+                    for triple in graph.triples(item):
+                        desired_deletions[triple] = None
+
+            subjects = list(dict.fromkeys(s for s, _, _ in desired_additions))
+            additions = desired_additions.copy()
             batch_size = self.store.max_terms_per_where
             for start in range(0, len(subjects), batch_size):
                 batch = subjects[start : start + batch_size]
                 for triple in graph.triples_choices((batch, None, None)):
                     additions.pop(triple, None)
-            deletions = dict.fromkeys(
-                triple
-                for pattern in cs.deletions
-                for triple in graph.triples(pattern)
-                if triple not in requested_additions
-            )
+            deletions = desired_deletions
             # The changeset is a forward delta; it is logged as the backward
             # delta that undoes it, so deletions are logged as insertions and
             # additions as deletions.
@@ -268,8 +309,8 @@ class VersionedGraphCollection(ConjunctiveGraph, BrickBase):
 
             self.store.removeN([(s, p, o, graph) for s, p, o in deletions])
             self.store.addN((s, p, o, graph) for s, p, o in additions)
-            for pfx, ns in cs.namespace_manager.namespaces():
-                self.bind(pfx, ns)
+            for pfx, namespace in cs.namespace_manager.namespaces():
+                self.bind(pfx, namespace)
 
             # take care of precommit hooks
             transaction_end = time.time()
@@ -291,11 +332,13 @@ class VersionedGraphCollection(ConjunctiveGraph, BrickBase):
     def graph_at(self, timestamp=None, graph=None):
         """Return a copy of a named graph or of the union at a given time."""
         g = Graph()
+        changeset_id = None
         if timestamp is None:
             timestamp = datetime.now().isoformat()
         if isinstance(timestamp, Row):
             timestamp = timestamp._mapping
         if hasattr(timestamp, "keys"):
+            changeset_id = timestamp.get("id")
             timestamp = timestamp["timestamp"]
 
         logger.debug("Reconstructing graph %s at %s", graph, timestamp)
@@ -307,14 +350,35 @@ class VersionedGraphCollection(ConjunctiveGraph, BrickBase):
                 (s, p, o, context.identifier)
                 for s, p, o, context in self.quads((None, None, None, graph))
             )
-            rows = conn.execute(
-                text(
-                    "SELECT * FROM changesets WHERE timestamp > :ts "
-                    "AND (:graph IS NULL OR graph = :graph) "
-                    "ORDER BY timestamp DESC, rowid DESC"
-                ),
-                {"ts": timestamp, "graph": graph},
-            )
+            cutoff_rowid = None
+            if changeset_id is not None:
+                cutoff_rowid = conn.execute(
+                    text("SELECT MAX(rowid) FROM changesets WHERE id = :id"),
+                    {"id": str(changeset_id)},
+                ).scalar()
+            if cutoff_rowid is not None:
+                rows = conn.execute(
+                    text(
+                        "SELECT * FROM changesets "
+                        "WHERE (timestamp > :ts OR (timestamp = :ts AND rowid > :cutoff_rowid)) "
+                        "AND (:graph IS NULL OR graph = :graph) "
+                        "ORDER BY timestamp DESC, rowid DESC"
+                    ),
+                    {
+                        "ts": timestamp,
+                        "cutoff_rowid": cutoff_rowid,
+                        "graph": graph,
+                    },
+                )
+            else:
+                rows = conn.execute(
+                    text(
+                        "SELECT * FROM changesets WHERE timestamp > :ts "
+                        "AND (:graph IS NULL OR graph = :graph) "
+                        "ORDER BY timestamp DESC, rowid DESC"
+                    ),
+                    {"ts": timestamp, "graph": graph},
+                )
             self._replay_changeset(snapshot, rows.mappings(), undo=True)
         g += snapshot.triples((None, None, None))
         return g

@@ -265,7 +265,7 @@ def _pyshacl_run(
     """
     import pyshacl
 
-    max_iterations = max(max_iterations, min_iterations)
+    max_iterations = max(1, max_iterations, min_iterations)
     # pyshacl has no rules-only entry point: it applies sh:rule as a side
     # effect of validating with advanced=True and inplace=True, and it only
     # does one pass per call, so drive it to a fixed point here.

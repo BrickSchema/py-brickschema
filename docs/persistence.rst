@@ -82,7 +82,7 @@ Furthermore, the :class:`~brickschema.persistent.VersionedGraphCollection` also 
 
     # load Brick ontology
     with vgc.new_changeset("Brick") as cs:
-        cs.load_file("https://sparql.gtf.fyi/ttl/Brick1.3rc1.ttl")
+        cs.load_file("https://github.com/BrickSchema/Brick/releases/download/nightly/Brick.ttl")
 
     # load other changes
     with vgc.new_changeset("My-Project") as cs:

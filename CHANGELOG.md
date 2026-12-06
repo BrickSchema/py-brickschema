@@ -17,11 +17,14 @@ for those.
 
 - **Requires `pyshifty>=0.7.0`** for SHACL validation and inference.
 - **Bundles the final Brick 1.5.0 release**, including the updated 223P
-  extension and a regenerated tag lookup.
+  extension (`get_extensions()` / `load_extension("223p")`) and a regenerated
+  tag lookup.
 - **Uses the unified BACnet namespace** for Brick 1.5 graphs and BACnet scans.
   `brickschema.namespaces.BACNET` now uses `http://data.ashrae.org/bacnet/`.
   Use `BACNET2020` for the earlier `http://data.ashrae.org/bacnet/2020#` IRIs.
   Graphs configured for earlier Brick versions retain the 2020 prefix binding.
+  `brickschema.bacnet` is updated for `BAC0>=2025.6.10` (`scan()` and
+  `scan_async()`) and Brick 1.5 `ref:BACnetReference` shapes.
 - **Versioned graph history records only effective changes.** A new change
   after an undo clears the redo history.
 
@@ -157,4 +160,6 @@ along with several pieces of long-broken surface area. 0.8.0a1, 0.8.0a2 and
 - The docs showed `expand("shacl")`, which was removed before 0.7.9; they now
   use `compile()`.
 
+[Unreleased]: https://github.com/BrickSchema/py-brickschema/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/BrickSchema/py-brickschema/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/BrickSchema/py-brickschema/releases/tag/v0.8.0

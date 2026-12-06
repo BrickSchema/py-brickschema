@@ -12,14 +12,6 @@ Subpackages
 Submodules
 ----------
 
-brickschema.abbrmap module
---------------------------
-
-.. automodule:: brickschema.abbrmap
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
 brickschema.bacnet module
 -------------------------
 

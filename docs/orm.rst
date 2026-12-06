@@ -32,7 +32,7 @@ Example
    orm = SQLORM(g, connection_string="sqlite:///brick_test.db")
    # get the points for each equipment
    for equip in orm.session.query(Equipment):
-       print(f"Equpiment {equip.name} is a {equip.type} with {len(equip.points)} points")
+       print(f"Equipment {equip.name} is a {equip.type} with {len(equip.points)} points")
        for point in equip.points:
            print(f"    Point {point.name} has type {point.type}")
    # filter for a given name or type

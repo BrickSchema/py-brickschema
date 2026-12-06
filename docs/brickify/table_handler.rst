@@ -3,7 +3,7 @@
 Table Handler
 -------------
 
-The Table Handler processes input datasets row by row. The Table Halder is invoked with the ``--input-format`` is set to TSV, CSV, or table.
+The Table Handler processes input datasets row by row. The Table Handler is invoked when ``--input-type`` is set to ``tsv``, ``csv``, or ``table``.
 
 We have already seen parts of the TableHandler. Let's recall the config file we used earlier:
 

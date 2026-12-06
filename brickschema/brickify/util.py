@@ -5,16 +5,15 @@ The util module provides helper functions used by brickify.
 import json
 import re
 from pathlib import Path
-from typing import Optional, Dict
+from typing import Dict, Optional
 
-import click_spinner
 import typer
 import yaml
-from rdflib import Namespace, OWL, RDF, RDFS, Graph
+from rdflib import OWL, RDF, RDFS, Graph, Namespace
 from xlrd import open_workbook
 
 
-def cleaned_value(value, replace_dict: Optional[Dict] = {}):
+def cleaned_value(value, replace_dict: Optional[Dict] = None):
     """
     Returns a cleaned value produced by doing regex replacements and elimination
     of leading or trailing whitespaces.
@@ -23,6 +22,8 @@ def cleaned_value(value, replace_dict: Optional[Dict] = {}):
     :param replace_dict: Key-value pairs for regex replacements
     :returns: cleaned List|float|string
     """
+    if replace_dict is None:
+        replace_dict = {}
     if isinstance(value, float):
         return int(value) if str(value)[-2:] == ".0" else value
     if isinstance(value, list):
@@ -60,14 +61,14 @@ def get_workbook(filename: Path):
     else:
         try:
             workbook = open_workbook(filename=filename)
-        except Exception:
+        except Exception as e:
             message_start = typer.style("[Error] Input file", fg=typer.colors.RED)
             filename = typer.style(f"{filename}", fg=typer.colors.RED, bold=True)
             message_end = typer.style(
                 " has an unsupported format!", fg=typer.colors.RED
             )
             typer.echo(message_start + filename + message_end)
-            raise typer.Exit(code=1)
+            raise typer.Exit(code=1) from e
         return workbook
 
 
@@ -153,29 +154,21 @@ def bind_namespaces(graph, namespace_prefixes: Dict[str, str]):
         graph.bind(prefix, Namespace(namespace))
 
 
-def minify_graph(graph, brick_file):
+def minify_graph(graph, brick_file=None):
     """
     Compresses the output graph by removing inferable triples.
 
     :param graph: Input graph (rdflib.Graph)
-    :param brick_file: Brick.ttl filepath/URL to use as a reference
+    :param brick_file: Brick.ttl filepath/URL to use as a reference (defaults to packaged Brick)
     """
+    from brickschema.graph import Graph as BrickGraph
+
     original = len(graph)
-    brick = Graph()
     if not brick_file:
-        typer.echo(
-            typer.style(
-                "[INFO] Loading the latest nightly release of brick",
-                fg=typer.colors.YELLOW,
-            )
-        )
-        with click_spinner.spinner():
-            brick.load(
-                "https://github.com/BrickSchema/Brick/releases/download/nightly/Brick.ttl",
-                format="turtle",
-            )
+        brick = BrickGraph(load_brick=True)
     else:
-        brick.load(str(brick_file), format="turtle")
+        brick = Graph()
+        brick.parse(str(brick_file), format="turtle")
     graph += brick
     graph.update(
         """
@@ -217,8 +210,8 @@ def load_config(fp, filename: str):
     filename = str(filename)
     if filename.endswith(".json"):
         return json.load(fp)
-    elif filename.endswith(".yml"):
-        return yaml.load(fp, Loader=yaml.FullLoader)
+    elif filename.endswith((".yml", ".yaml")):
+        return yaml.safe_load(fp)
     else:
         typer.echo(
             typer.style(
